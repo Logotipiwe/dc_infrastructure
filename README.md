@@ -1,6 +1,28 @@
 # Инструкции к инфре
 ## Nginx ingress
-### Обновление сертификата через certbot (вручную)
+### Сертификаты: certbot в контейнере (основной способ)
+`infra/certbot.yml` выпускает сертификаты через HTTP-01 (webroot `infra/nginx/well-known`, ingress отдаёт его
+по `/.well-known/`, в т.ч. на :80 до редиректа на https) — по одному на каждую запись в `CERTS`
+(`<папка в nginx/ssl>=<домены>`): сейчас `all.logotipiwe.ru` (logotipiwe.ru) и `all.chestno-game.all` (chestno-game.ru).
+Wildcard через HTTP-01 невозможен — нужные поддомены перечислять явно (они должны резолвиться на этот сервер).
+DNS-challenge через плагин Timeweb больше не используется: TXT-записи не успевали расходиться и копились в зоне.
+Выпуск при старте контейнера и далее каждые 5 дней. Результат:
+`/kuber/certs/<папка>/{fullchain,privkey}.pem` на сервере + файлы в Telegram (ошибки — тоже в Telegram).
+
+Разово выпустить руками на хосте (certbot там установлен):
+```shell
+certbot certonly --webroot -w /kuber/infra/nginx/well-known --cert-name all.chestno-game.all -d chestno-game.ru
+```
+Файлы — в `/etc/letsencrypt/live/<имя>/`.
+
+Сам ingress берёт сертификаты из `/kuber/infra/nginx/ssl/<папка>/`, а ingress-деплой перезаливает эту папку из
+`dc_vars/dc-vars-data/ssl/`. Поэтому новый сертификат надо положить **в обе точки**:
+1. в рантайм: `cp -r /kuber/certs/all.* /kuber/infra/nginx/ssl/ && docker exec ingress nginx -t && docker exec ingress nginx -s reload`;
+2. в `dc_vars/dc-vars-data/ssl/<папка>/` + коммит/пуш — иначе следующий деплой ingress затрёт сертификат старым.
+
+Передеплой certbot — коммит с `[ssl]` или `[certbot]` (или ручной запуск workflow «Certbot CI»).
+
+### Обновление сертификата через certbot (вручную, legacy)
 В консоли хост системы прогнать:
 ```shell
 sudo certbot certonly --webroot
